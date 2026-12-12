@@ -1,0 +1,58 @@
+<!doctype html><html lang="hi-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Owner dashboard</title><link rel="stylesheet" href="/style.css"></head><body>
+<div class="wrap">
+  <header class="row between"><b id="rname">Owner dashboard</b>
+    <div class="row"><a id="site" target="_blank" class="btn ghost">🌐 Meri website</a><a href="/kitchen" target="_blank" class="btn ghost">🍳 Kitchen</a><button id="logout" class="ghost">Logout</button></div></header>
+  <nav id="nav"></nav>
+
+  <section id="s-live">
+    <div class="grid" id="stats" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))"></div>
+    <h2>Waiter calls</h2><div id="calls" class="grid"></div>
+    <h2>Bills (table wise)</h2><div id="bills" class="grid"></div>
+    <h2>Pichhle 7 din ki sales</h2><div class="card"><div class="bars" id="bars"></div><div class="row between mute" id="barLabels"></div>
+      <a id="report" class="btn" target="_blank" style="margin-top:12px">💬 Aaj ki report WhatsApp par bhejein</a><p class="mute" id="waState"></p></div>
+  </section>
+
+  <section id="s-menu" hidden>
+    <form id="itemForm" class="card">
+      <b id="itemTitle">Naya item jodein</b>
+      <div class="two">
+        <label>Naam<input name="name" required maxlength="80"></label><label>Price<input name="price" type="number" min="0" step="0.01" required></label>
+        <label>Category (Starter, Main, Drinks...)<input name="category" maxlength="40"></label><label>Chhoti description<input name="descr" maxlength="160"></label>
+        <label>Emoji (photo na ho to)<input name="emoji" maxlength="8" placeholder="🍔"></label><label>Photo<input name="photo" type="file" accept="image/*"></label>
+      </div>
+      <label><input type="checkbox" name="veg" checked> Veg item</label>
+      <div class="row"><button>Save item</button><button type="button" class="ghost" id="cancelEdit" hidden>Cancel</button></div>
+    </form>
+    <h2>Menu aur stock</h2><div id="items" class="grid"></div>
+  </section>
+
+  <section id="s-info" hidden>
+    <form id="infoForm" class="card">
+      <b>Restaurant ki detail</b>
+      <div class="two">
+        <label>Naam<input name="name" required></label><label>Tagline<input name="tagline"></label>
+        <label>Phone<input name="phone"></label><label>WhatsApp number (zaroori)<input name="whatsapp" type="tel" required></label>
+        <label>Timing<input name="hours" placeholder="11 AM - 11 PM, roz"></label><label>Google Maps link<input name="mapUrl" type="url"></label>
+        <label>Google review link<input name="reviewUrl" type="url"></label><label>Instagram link<input name="instagram" type="url"></label>
+        <label>UPI ID — payment isi par aayega<input name="upi" placeholder="naam@bank (business UPI best)"></label><label>Tax % (GST)<input name="tax" type="number" min="0" max="50" step="0.01"></label>
+        <label>Kitne table hain<input name="tables" type="number" min="1" max="200"></label><label>Order ka andazan time<input name="prep"></label>
+        <label>WiFi naam<input name="wifiName"></label><label>WiFi password<input name="wifiPass"></label>
+        <label>Currency<input name="currency" maxlength="4"></label><label>Theme colour<input name="color" type="color"></label>
+        <label>Logo<input name="logoFile" type="file" accept="image/*"></label><label>Cover photo<input name="coverFile" type="file" accept="image/*"></label>
+      </div>
+      <label>Address<textarea name="address" rows="2"></textarea></label>
+      <label>Restaurant ke baare mein<textarea name="about" rows="3"></textarea></label>
+      <button>Save details</button>
+    </form>
+  </section>
+
+  <section id="s-qr" hidden>
+    <div class="row between noprint" style="margin-bottom:12px"><span class="mute">Har QR apna table pehchanta hai. Print karke table par lagayein.</span><button onclick="print()">🖨 Print</button></div>
+    <p id="localWarn" class="card noprint" hidden style="margin-bottom:12px">⚠️ Ye QR "localhost" ka hai, phone par nahi khulega. Website online hone ke baad hi QR print karein.</p>
+    <div class="grid" id="qrs"></div>
+  </section>
+
+  <section id="s-reviews" hidden><div class="grid" id="reviews"></div></section>
+</div><div id="toast"></div>
+<script src="/common.js"></script><script src="/qrcode.js"></script><script src="/admin.js"></script></body></html>

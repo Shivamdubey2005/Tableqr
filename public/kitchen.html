@@ -1,0 +1,37 @@
+<!doctype html><html lang="hi-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kitchen display</title><link rel="stylesheet" href="/style.css"></head><body>
+<div class="wrap" style="max-width:1300px">
+  <div class="row between" style="margin-bottom:16px"><b>Kitchen display <span id="status" style="color:var(--green)">● LIVE</span></b><button id="sound" class="ghost">🔔 Sound on karein</button></div>
+  <div id="calls" class="row" style="margin-bottom:12px"></div>
+  <div class="cols" id="cols"></div>
+</div><div id="toast"></div>
+<script src="/common.js"></script>
+<script>
+const COLS = [['new', 'NEW', 'var(--accent)', 'preparing', 'Cooking shuru'], ['preparing', 'COOKING', 'var(--red)', 'ready', 'Ready ✓'], ['ready', 'READY', 'var(--green)', 'served', 'Serve ho gaya']];
+let audio, seen = null;
+function beep() {
+  if (!audio) return;
+  const o = audio.createOscillator(), g = audio.createGain(); o.connect(g); g.connect(audio.destination);
+  o.frequency.value = 880; g.gain.value = 0.2; o.start(); o.stop(audio.currentTime + 0.35);
+}
+$('#sound').onclick = () => { audio = new AudioContext(); beep(); $('#sound').textContent = '🔔 Sound on hai'; };
+async function refresh() {
+  try {
+    const d = await api('/owner/live'); $('#status').textContent = '● LIVE';
+    const ids = [...d.active.filter(o => o.status === 'new').map(o => 'o' + o.id), ...d.calls.map(c => 'c' + c.id)];
+    if (seen && ids.some(i => !seen.has(i))) beep(); seen = new Set(ids);
+    $('#calls').innerHTML = d.calls.map(c => `<button data-call="${c.id}">🛎 Table ${c.tbl}: ${esc(c.reason)} ✓</button>`).join('');
+    $('#cols').innerHTML = COLS.map(([st, title, color, next, label]) => `<div class="col card"><h3 style="background:${color}">${title}</h3>
+      ${d.active.filter(o => o.status === st).map(o => `<div class="ticket"><div class="row between"><b>#${o.no}</b><b>T${o.tbl}</b></div>
+        <div class="mute">${Math.floor((Date.now() - o.created) / 60000)} min pehle</div>
+        ${o.lines.map(l => `<div>${l.qty}× ${esc(l.name)}</div>`).join('')}${o.note ? `<div><b>Note:</b> ${esc(o.note)}</div>` : ''}
+        <button class="small" data-id="${o.id}" data-next="${next}">${label}</button></div>`).join('') || '<p class="mute" style="text-align:center">Khali</p>'}</div>`).join('');
+  } catch (e) { if (e.status === 401) location.href = '/'; $('#status').textContent = '○ Connection nahi'; }
+}
+document.addEventListener('click', async e => {
+  const d = e.target.dataset;
+  if (d.next) { await api('/owner/orders/' + d.id, 'PATCH', { status: d.next }); refresh(); }
+  if (d.call) { await api('/owner/calls/' + d.call, 'PATCH'); refresh(); }
+});
+refresh(); setInterval(refresh, 4000);
+</script></body></html>

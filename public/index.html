@@ -1,0 +1,37 @@
+<!doctype html><html lang="hi-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TableQR - Apne restaurant ki website aur QR ordering</title><link rel="stylesheet" href="/style.css"></head><body>
+<div class="wrap">
+  <div class="row between"><b>▦ TableQR</b><a href="/admin">Owner dashboard</a></div>
+  <div class="two" style="margin-top:40px;gap:32px">
+    <div>
+      <span class="pill">SMART QR ORDERING</span>
+      <h1 style="margin-top:14px">Every table.<em>One QR.</em></h1>
+      <p style="margin:14px 0">Apne restaurant ki detail bhariye aur turant paaiye apni website, digital menu, table QR, kitchen screen aur owner dashboard.</p>
+      <div class="grid" style="grid-template-columns:1fr 1fr">
+        <div class="card">🌐 Apni website</div><div class="card">▦ Table QR</div><div class="card">🍳 Kitchen display</div>
+        <div class="card">📊 Dashboard</div><div class="card">💳 Bill / UPI</div><div class="card">⭐ Reviews</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row"><button id="tabNew" type="button">Naya restaurant</button><button id="tabLogin" type="button" class="ghost">Login</button></div>
+      <form id="auth" style="margin-top:16px">
+        <label id="nameBox">Restaurant ka naam<input name="name" maxlength="80" required></label>
+        <label id="waBox">WhatsApp number<input name="whatsapp" type="tel" inputmode="numeric" placeholder="10 digit number" required></label>
+        <label>Email<input name="email" type="email" required></label>
+        <label>Password (kam se kam 8 akshar)<input name="password" type="password" minlength="8" required></label>
+        <button id="go">Website banayein →</button>
+      </form>
+    </div>
+  </div>
+</div><div id="toast"></div>
+<script src="/common.js"></script>
+<script>
+let mode = 'signup';
+function set(m) {
+  mode = m; const s = m === 'signup';
+  $('#nameBox').hidden = $('#waBox').hidden = !s; $('[name=name]').required = $('[name=whatsapp]').required = s; $('#go').textContent = s ? 'Website banayein →' : 'Login karein →';
+  $('#tabNew').className = s ? '' : 'ghost'; $('#tabLogin').className = s ? 'ghost' : '';
+}
+$('#tabNew').onclick = () => set('signup'); $('#tabLogin').onclick = () => set('login');
+$('#auth').onsubmit = async e => { e.preventDefault(); await api('/' + mode, 'POST', Object.fromEntries(new FormData(e.target))); location.href = '/admin'; };
+</script></body></html>
