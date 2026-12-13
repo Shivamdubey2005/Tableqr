@@ -1,5 +1,5 @@
 <!doctype html><html lang="hi-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Kitchen display</title><link rel="stylesheet" href="/style.css"></head><body>
+<title>Kitchen display</title><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0f0e0c"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="stylesheet" href="/style.css"></head><body>
 <div class="wrap" style="max-width:1300px">
   <div class="row between" style="margin-bottom:16px"><b>Kitchen display <span id="status" style="color:var(--green)">● LIVE</span></b><button id="sound" class="ghost">🔔 Sound on karein</button></div>
   <div id="calls" class="row" style="margin-bottom:12px"></div>
@@ -26,7 +26,7 @@ async function refresh() {
         <div class="mute">${Math.floor((Date.now() - o.created) / 60000)} min pehle</div>
         ${o.lines.map(l => `<div>${l.qty}× ${esc(l.name)}</div>`).join('')}${o.note ? `<div><b>Note:</b> ${esc(o.note)}</div>` : ''}
         <button class="small" data-id="${o.id}" data-next="${next}">${label}</button></div>`).join('') || '<p class="mute" style="text-align:center">Khali</p>'}</div>`).join('');
-  } catch (e) { if (e.status === 401) location.href = '/'; $('#status').textContent = '○ Connection nahi'; }
+  } catch (e) { if (e.status === 401) location.href = '/'; $('#status').textContent = e.status === 403 ? '○ Admin approval baaki hai' : '○ Connection nahi'; }
 }
 document.addEventListener('click', async e => {
   const d = e.target.dataset;

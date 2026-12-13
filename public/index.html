@@ -1,5 +1,5 @@
 <!doctype html><html lang="hi-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TableQR - Apne restaurant ki website aur QR ordering</title><link rel="stylesheet" href="/style.css"></head><body>
+<title>TableQR - Apne restaurant ki website aur QR ordering</title><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0f0e0c"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="stylesheet" href="/style.css"></head><body>
 <div class="wrap">
   <div class="row between"><b>▦ TableQR</b><a href="/admin">Owner dashboard</a></div>
   <div class="two" style="margin-top:40px;gap:32px">
@@ -16,10 +16,12 @@
       <div class="row"><button id="tabNew" type="button">Naya restaurant</button><button id="tabLogin" type="button" class="ghost">Login</button></div>
       <form id="auth" style="margin-top:16px">
         <label id="nameBox">Restaurant ka naam<input name="name" maxlength="80" required></label>
+        <label id="cityBox">Shehar / area<input name="city" maxlength="120" required></label>
         <label id="waBox">WhatsApp number<input name="whatsapp" type="tel" inputmode="numeric" placeholder="10 digit number" required></label>
         <label>Email<input name="email" type="email" required></label>
         <label>Password (kam se kam 8 akshar)<input name="password" type="password" minlength="8" required></label>
         <button id="go">Website banayein →</button>
+        <p class="mute" id="approveNote">Signup ke baad TableQR team aapki request check karegi. Approve hone ke baad hi aapka restaurant active hoga.</p>
       </form>
     </div>
   </div>
@@ -29,8 +31,8 @@
 let mode = 'signup';
 function set(m) {
   mode = m; const s = m === 'signup';
-  $('#nameBox').hidden = $('#waBox').hidden = !s; $('[name=name]').required = $('[name=whatsapp]').required = s; $('#go').textContent = s ? 'Website banayein →' : 'Login karein →';
-  $('#tabNew').className = s ? '' : 'ghost'; $('#tabLogin').className = s ? 'ghost' : '';
+  $('#nameBox').hidden = $('#waBox').hidden = $('#cityBox').hidden = !s; $('[name=name]').required = $('[name=whatsapp]').required = $('[name=city]').required = s; $('#go').textContent = s ? 'Website banayein →' : 'Login karein →';
+  $('#approveNote').hidden = !s; $('#tabNew').className = s ? '' : 'ghost'; $('#tabLogin').className = s ? 'ghost' : '';
 }
 $('#tabNew').onclick = () => set('signup'); $('#tabLogin').onclick = () => set('login');
 $('#auth').onsubmit = async e => { e.preventDefault(); await api('/' + mode, 'POST', Object.fromEntries(new FormData(e.target))); location.href = '/admin'; };

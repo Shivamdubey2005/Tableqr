@@ -86,4 +86,19 @@ $('#infoForm').onsubmit = async e => {
   await api('/owner/info', 'PUT', body); await load(); fillInfo(); toast('Details save ho gayi');
 };
 $('#logout').onclick = async () => { await api('/logout', 'POST'); location.href = '/'; };
-(async () => { await load(); fillInfo(); tab(me.items.length ? 'live' : 'info'); await refresh(); setInterval(() => refresh().catch(() => {}), 5000); })();
+function gate(m) {
+  document.querySelectorAll('section,nav,header a,#install').forEach(e => (e.hidden = true));
+  const [icon, title, msg] = {
+    pending: ['⏳', 'Approval ka intezaar', 'Aapka restaurant TableQR team ki jaanch mein hai. Approve hote hi dashboard, menu aur QR khul jayenge. Ye page apne aap update ho jayega.'],
+    rejected: ['❌', 'Request approve nahi hui', 'Admin ne aapki request approve nahi ki. Zyada jaankari ke liye TableQR team se sampark karein.'],
+    suspended: ['⏸', 'Account abhi band hai', 'Aapka account admin ne roka hua hai. Kripya TableQR team se sampark karein.'],
+  }[m.status] || ['⏳', 'Intezaar', ''];
+  $('#rname').textContent = m.name; $('#gIcon').textContent = icon; $('#gTitle').textContent = title; $('#gMsg').textContent = msg; $('#gate').hidden = false;
+  setInterval(async () => { try { if ((await api('/owner/me')).status === 'approved') location.reload(); } catch {} }, 10000);
+}
+(async () => {
+  let m; try { m = await api('/owner/me'); } catch (e) { if (e.status === 401) location.href = '/'; throw e; }
+  if (m.status !== 'approved') return gate(m);
+  await load(); fillInfo(); tab(me.items.length ? 'live' : 'info'); await refresh();
+  setInterval(() => refresh().catch(e => { if (e.status === 403) location.reload(); }), 5000);
+})();

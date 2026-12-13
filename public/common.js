@@ -23,3 +23,13 @@ async function shrink(file, max = 700) {
 }
 function qrImage(text) { const qr = qrcode(0, 'M'); qr.addData(unescape(encodeURIComponent(text))); qr.make(); return qr.createDataURL(6, 24); }
 const thumb = i => i.img ? `<img class="thumb" src="/img/${i.id}?v=${i.ver}" alt="">` : `<span class="thumb">${esc(i.emoji)}</span>`;
+
+// App install (PWA)
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+let installEv; const box = document.getElementById('install');
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEv = e; if (box) box.hidden = false; });
+if (box) {
+  const ios = /iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone;
+  if (ios) { box.hidden = false; box.onclick = () => alert('iPhone: Safari mein Share button dabayein, phir "Add to Home Screen" chunein.'); }
+  else box.onclick = async () => { if (installEv) { installEv.prompt(); installEv = null; box.hidden = true; } };
+}

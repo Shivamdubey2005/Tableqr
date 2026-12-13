@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS restaurants(
   id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, pass TEXT NOT NULL, slug TEXT UNIQUE NOT NULL,
   info TEXT NOT NULL, secret TEXT NOT NULL, next_order INTEGER NOT NULL DEFAULT 101);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, rid INTEGER NOT NULL REFERENCES restaurants(id), expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS admin_sessions(token TEXT PRIMARY KEY, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS items(
   id INTEGER PRIMARY KEY, rid INTEGER NOT NULL REFERENCES restaurants(id), name TEXT NOT NULL, descr TEXT,
   category TEXT, price REAL NOT NULL, emoji TEXT, image TEXT, veg INTEGER DEFAULT 1, stock INTEGER DEFAULT 1, ver INTEGER DEFAULT 1);
@@ -31,6 +32,10 @@ CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY, rid INTEGER NOT NULL,
 const q = (sql, ...a) => db.prepare(sql).all(...a);
 const one = (sql, ...a) => db.prepare(sql).get(...a);
 const run = (sql, ...a) => db.prepare(sql).run(...a);
+// Purane database ko upgrade: jo restaurants pehle se chal rahe the wo 'approved' rahenge, naye 'pending' se shuru honge.
+if (!q('PRAGMA table_info(restaurants)').some(c => c.name === 'status'))
+  db.exec("ALTER TABLE restaurants ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'; ALTER TABLE restaurants ADD COLUMN created INTEGER NOT NULL DEFAULT 0; UPDATE restaurants SET status='approved';");
+const adminOn = !!(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD);
 
 class Err extends Error { constructor(code, msg) { super(msg); this.code = code; } }
 const str = (v, max = 200) => String(v ?? '').trim().slice(0, max);
@@ -50,7 +55,7 @@ function limit(key, max, ms) {
   if (list.length >= max) throw new Err(429, 'Bahut zyada requests, thodi der baad try karein');
   list.push(now); hits.set(key, list);
 }
-setInterval(() => { hits.clear(); run('DELETE FROM sessions WHERE expires<?', Date.now()); }, 3600e3).unref();
+setInterval(() => { hits.clear(); run('DELETE FROM sessions WHERE expires<?', Date.now()); run('DELETE FROM admin_sessions WHERE expires<?', Date.now()); }, 3600e3).unref();
 
 const dayStart = (back = 0) => { const off = TZ_MIN * 60000; return Math.floor((Date.now() + off) / 864e5) * 864e5 - off - back * 864e5; };
 
@@ -108,7 +113,8 @@ const orderOut = o => ({ id: o.id, no: o.no, tbl: o.tbl, lines: JSON.parse(o.lin
   total: o.total, status: o.status, paid: !!o.paid, method: o.method, created: o.created });
 const itemsOut = rid => q('SELECT id,name,descr,category,price,emoji,veg,stock,ver,length(image)>0 AS img FROM items WHERE rid=? ORDER BY category,id', rid);
 
-const bySlug = slug => { const r = one('SELECT * FROM restaurants WHERE slug=?', slug); if (!r) throw new Err(404, 'Restaurant nahi mila'); r.info = JSON.parse(r.info); return r; };
+const bySlug = slug => { const r = one('SELECT * FROM restaurants WHERE slug=?', slug); if (!r) throw new Err(404, 'Restaurant nahi mila');
+  if (r.status !== 'approved') throw new Err(404, 'Ye restaurant abhi active nahi hai'); r.info = JSON.parse(r.info); return r; };
 function atTable(r, t, k) {
   const n = Number(t);
   if (!Number.isInteger(n) || n < 1 || n > r.info.tables || k !== tableKey(r, n)) throw new Err(403, 'Table ka QR dobara scan karein');
@@ -122,10 +128,12 @@ function startSession(res, rid) {
   res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${PROD ? '; Secure' : ''}`);
 }
 const sid = req => /(?:^|;\s*)sid=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1] || '';
-function owner(req) {
+function owner(req, allowPending = false) {
   const r = one('SELECT r.* FROM sessions s JOIN restaurants r ON r.id=s.rid WHERE s.token=? AND s.expires>?', sid(req), Date.now());
   if (!r) throw new Err(401, 'Login karein');
-  r.info = JSON.parse(r.info); return r;
+  r.info = JSON.parse(r.info);
+  if (r.status !== 'approved' && !allowPending) throw new Err(403, 'Aapka restaurant abhi admin se approve nahi hua');
+  return r;
 }
 
 function itemFields(b) {
@@ -141,13 +149,13 @@ async function api(req, res, p, body, params) {
   if (m === 'POST' && p === '/api/signup') {
     limit('signup' + ip, 10, 3600e3);
     const email = str(body.email, 120).toLowerCase(), pass = String(body.password || '');
-    const name = str(body.name, 80);
-    if (!/^\S+@\S+\.\S+$/.test(email) || pass.length < 8 || !name) throw new Err(400, 'Naam, sahi email aur 8+ akshar ka password chahiye');
+    const name = str(body.name, 80), city = str(body.city, 120);
+    if (!/^\S+@\S+\.\S+$/.test(email) || pass.length < 8 || !name || city.length < 2) throw new Err(400, 'Naam, shehar, sahi email aur 8+ akshar ka password chahiye');
     if (one('SELECT 1 FROM restaurants WHERE email=?', email)) throw new Err(409, 'Is email se account pehle se hai');
     const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'restaurant';
     let slug = base; for (let i = 2; one('SELECT 1 FROM restaurants WHERE slug=?', slug); i++) slug = `${base}-${i}`;
-    const rid = run('INSERT INTO restaurants(email,pass,slug,info,secret) VALUES(?,?,?,?,?)', email, hashPass(pass), slug,
-      JSON.stringify(cleanInfo({ name, whatsapp: body.whatsapp })), crypto.randomBytes(24).toString('hex')).lastInsertRowid;
+    const rid = run('INSERT INTO restaurants(email,pass,slug,info,secret,status,created) VALUES(?,?,?,?,?,\'pending\',?)', email, hashPass(pass), slug,
+      JSON.stringify(cleanInfo({ name, whatsapp: body.whatsapp, address: city })), crypto.randomBytes(24).toString('hex'), Date.now()).lastInsertRowid;
     startSession(res, rid); return { ok: true };
   }
   if (m === 'POST' && p === '/api/login') {
@@ -158,10 +166,38 @@ async function api(req, res, p, body, params) {
   }
   if (m === 'POST' && p === '/api/logout') { run('DELETE FROM sessions WHERE token=?', sid(req)); return { ok: true }; }
 
+  // ---- platform admin ----
+  if (p.startsWith('/api/admin/')) {
+    const ap = p.slice('/api/admin'.length), cookie = /(?:^|;\s*)asid=([a-f0-9]{64})/.exec(req.headers.cookie || '')?.[1] || '';
+    if (m === 'POST' && ap === '/login') {
+      limit('alogin' + ip, 10, 900e3);
+      if (!adminOn) throw new Err(503, 'Admin login set nahi hai (ADMIN_EMAIL aur ADMIN_PASSWORD settings daalein)');
+      const h = s => crypto.createHash('sha256').update(String(s ?? '')).digest();
+      const ok = crypto.timingSafeEqual(h(str(body.email, 120).toLowerCase()), h(process.env.ADMIN_EMAIL.trim().toLowerCase()))
+        & crypto.timingSafeEqual(h(body.password), h(process.env.ADMIN_PASSWORD));
+      if (!ok) throw new Err(401, 'Email ya password galat hai');
+      const token = crypto.randomBytes(32).toString('hex');
+      run('INSERT INTO admin_sessions VALUES(?,?)', token, Date.now() + 7 * 864e5);
+      res.setHeader('Set-Cookie', `asid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=604800${PROD ? '; Secure' : ''}`);
+      return { ok: true };
+    }
+    if (!one('SELECT 1 FROM admin_sessions WHERE token=? AND expires>?', cookie, Date.now())) throw new Err(401, 'Admin login karein');
+    if (m === 'POST' && ap === '/logout') { run('DELETE FROM admin_sessions WHERE token=?', cookie); return { ok: true }; }
+    if (m === 'GET' && ap === '/restaurants')
+      return { restaurants: q('SELECT id,slug,email,status,created,info,(SELECT count(*) FROM orders o WHERE o.rid=restaurants.id) AS orders FROM restaurants ORDER BY created DESC, id DESC')
+        .map(({ info, ...r }) => { const i = JSON.parse(info); return { ...r, name: i.name, whatsapp: i.whatsapp, city: i.address }; }) };
+    if (m === 'PATCH' && (x = /^\/restaurants\/(\d+)$/.exec(ap))) {
+      if (!['pending', 'approved', 'rejected', 'suspended'].includes(body.status)) throw new Err(400, 'Galat status');
+      run('UPDATE restaurants SET status=? WHERE id=?', body.status, Number(x[1])); return { ok: true };
+    }
+    throw new Err(404, 'Nahi mila');
+  }
+
   // ---- owner ----
   if (p.startsWith('/api/owner/')) {
-    const r = owner(req), path_ = p.slice('/api/owner'.length);
-    if (m === 'GET' && path_ === '/me') return { slug: r.slug, info: r.info, items: itemsOut(r.id),
+    const r = owner(req, p === '/api/owner/me'), path_ = p.slice('/api/owner'.length);
+    if (m === 'GET' && path_ === '/me' && r.status !== 'approved') return { status: r.status, name: r.info.name };
+    if (m === 'GET' && path_ === '/me') return { status: r.status, slug: r.slug, info: r.info, items: itemsOut(r.id),
       tableKeys: Array.from({ length: r.info.tables }, (_, i) => tableKey(r, i + 1)) };
     if (m === 'PUT' && path_ === '/info') { run('UPDATE restaurants SET info=? WHERE id=?', JSON.stringify(cleanInfo(body, r.info)), r.id); return { ok: true }; }
     if (m === 'POST' && path_ === '/items') {
@@ -256,8 +292,8 @@ async function api(req, res, p, body, params) {
 }
 
 const PUB = path.join(__dirname, 'public');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-const PAGES = { '/': 'index.html', '/admin': 'admin.html', '/kitchen': 'kitchen.html' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/manifest+json', '.png': 'image/png' };
+const PAGES = { '/': 'index.html', '/admin': 'admin.html', '/kitchen': 'kitchen.html', '/superadmin': 'superadmin.html' };
 
 http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -289,7 +325,7 @@ http.createServer(async (req, res) => {
     const file = /^\/r\/[a-z0-9-]+$/.test(p) ? 'r.html' : PAGES[p] || path.basename(p);
     const full = path.join(PUB, file);
     if (!TYPES[path.extname(file)] || !fs.existsSync(full)) throw new Err(404, 'Page nahi mila');
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] + '; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] + (path.extname(file) === '.png' ? '' : '; charset=utf-8'), 'Cache-Control': 'no-cache' });
     fs.createReadStream(full).pipe(res);
   } catch (e) {
     if (!(e instanceof Err)) console.error(e);

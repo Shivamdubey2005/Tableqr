@@ -1,0 +1,10 @@
+<!doctype html><html lang="hi-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>TableQR Admin</title><link rel="stylesheet" href="/style.css"></head><body>
+<div class="wrap">
+  <div id="login" hidden style="max-width:400px;margin:60px auto"><form id="lf" class="card"><b>TableQR Admin login</b>
+    <label>Email<input name="email" type="email" required></label><label>Password<input name="password" type="password" required></label><button>Login</button></form></div>
+  <div id="panel" hidden>
+    <header class="row between"><b>TableQR Admin</b><button id="logout" class="ghost">Logout</button></header>
+    <nav id="nav"></nav><div class="grid" id="list" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))"></div>
+  </div>
+</div><div id="toast"></div><script src="/common.js"></script><script src="/superadmin.js"></script></body></html>

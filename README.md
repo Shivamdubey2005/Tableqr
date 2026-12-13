@@ -22,6 +22,19 @@ Koi `npm install` nahi chahiye.
 ## Restaurant owner kya karega
 Signup → Restaurant detail → Menu items → Table QR print → Kitchen screen tablet par kholein.
 
+## Admin approval (platform admin)
+- Naya restaurant signup karta hai to wo **pending** rehta hai. Jab tak admin approve na kare: dashboard, menu, QR, orders, kitchen aur uski website kuch nahi chalta.
+- Admin panel: `https://aapka-domain/superadmin`. Login ke liye hosting mein ye 2 settings zaroori hain:
+  `ADMIN_EMAIL` aur `ADMIN_PASSWORD` (lamba, mushkil password rakhein). Ye settings na hon to admin login band rehta hai.
+- Admin ke paas 4 buttons: Approve, Reject, Suspend (approved restaurant ko rokna), Re-activate.
+- Purana database upgrade hone par jo restaurants pehle se chal rahe the, wo apne aap **approved** ho jate hain.
+- Admin ka password badalna ho to hosting ki setting badal kar restart karein.
+
+## Mobile app (PWA)
+Website khud app ki tarah install hoti hai. HTTPS par kholne par owner ke dashboard mein "📲 App install karein" button aata hai
+(Android Chrome). iPhone par Safari → Share → Add to Home Screen. Install `localhost` ya bina HTTPS ke nahi chalta.
+Play Store / App Store par daalne ke liye ye live HTTPS website Android ke liye Bubblewrap (TWA), iPhone ke liye Capacitor se wrap hoti hai.
+
 ## UPI payment
 - Owner "Restaurant detail" mein apni UPI ID daalta hai. Har bill ka alag QR banta hai: exact amount, usi restaurant ki UPI ID.
 - Business/merchant UPI ID use karein. Personal ID par "UPI app kholein" button aksar fail hota hai.

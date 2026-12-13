@@ -1,8 +1,9 @@
 <!doctype html><html lang="hi-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Owner dashboard</title><link rel="stylesheet" href="/style.css"></head><body>
+<title>Owner dashboard</title><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0f0e0c"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="stylesheet" href="/style.css"></head><body>
 <div class="wrap">
   <header class="row between"><b id="rname">Owner dashboard</b>
-    <div class="row"><a id="site" target="_blank" class="btn ghost">🌐 Meri website</a><a href="/kitchen" target="_blank" class="btn ghost">🍳 Kitchen</a><button id="logout" class="ghost">Logout</button></div></header>
+    <div class="row"><a id="site" target="_blank" class="btn ghost">🌐 Meri website</a><a href="/kitchen" target="_blank" class="btn ghost">🍳 Kitchen</a><button id="install" class="ghost" hidden>📲 App install karein</button><button id="logout" class="ghost">Logout</button></div></header>
+  <div id="gate" class="card" hidden style="margin-top:40px;text-align:center;padding:40px 20px"><div id="gIcon" style="font-size:56px"></div><h2 id="gTitle"></h2><p class="mute" id="gMsg" style="max-width:420px;margin:0 auto"></p></div>
   <nav id="nav"></nav>
 
   <section id="s-live">
