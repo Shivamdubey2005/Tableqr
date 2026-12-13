@@ -106,6 +106,9 @@ document.addEventListener('click', async e => {
 (async () => {
   try { await load(); } catch (e) { $('#head').innerHTML = `<h2>${esc(e.message)}</h2>`; return; }
   renderPage(); await poll();
-  setInterval(() => poll().catch(() => {}), 4000);
-  setInterval(() => load().catch(() => {}), 30000);
+  // Order chal raha ho to har 4 sec, warna har 15 sec. Tab chhupa ho to kuch nahi.
+  let last = Date.now();
+  const active = () => orders.some(o => !o.paid && o.status !== 'cancelled');
+  setInterval(() => { if (!document.hidden && Date.now() - last >= (active() ? 4000 : 15000) - 100) { last = Date.now(); poll().catch(() => {}); } }, 1000);
+  setInterval(() => { if (!document.hidden) load().catch(() => {}); }, 60000);
 })();

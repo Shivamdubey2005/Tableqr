@@ -1,7 +1,7 @@
 <!doctype html><html lang="hi-Latn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>TableQR - Apne restaurant ki website aur QR ordering</title><link rel="manifest" href="/manifest.json"><meta name="theme-color" content="#0f0e0c"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="stylesheet" href="/style.css"></head><body>
 <div class="wrap">
-  <div class="row between"><b>▦ TableQR</b><a href="/admin">Owner dashboard</a></div>
+  <div class="row between"><b>▦ TableQR</b><div class="row"><a href="/admin">Owner dashboard</a><a href="/superadmin" class="btn ghost small">Admin</a></div></div>
   <div class="two" style="margin-top:40px;gap:32px">
     <div>
       <span class="pill">SMART QR ORDERING</span>
@@ -35,5 +35,15 @@ function set(m) {
   $('#approveNote').hidden = !s; $('#tabNew').className = s ? '' : 'ghost'; $('#tabLogin').className = s ? 'ghost' : '';
 }
 $('#tabNew').onclick = () => set('signup'); $('#tabLogin').onclick = () => set('login');
-$('#auth').onsubmit = async e => { e.preventDefault(); await api('/' + mode, 'POST', Object.fromEntries(new FormData(e.target))); location.href = '/admin'; };
+$('#auth').onsubmit = async e => {
+  e.preventDefault(); const body = Object.fromEntries(new FormData(e.target));
+  try { await api('/' + mode, 'POST', body); location.href = '/admin'; }
+  catch (err) {
+    // Login mein: owner ka email/password na mile to admin ka try karein, aur sahi ho to admin panel kholen
+    if (mode === 'login' && err.status === 401) {
+      try { await api('/admin/login', 'POST', { email: body.email, password: body.password }); location.href = '/superadmin'; return; } catch {}
+    }
+    throw err;
+  }
+};
 </script></body></html>

@@ -13,7 +13,7 @@ fs.mkdirSync(DATA_DIR, { recursive: true });
 
 const db = new DatabaseSync(path.join(DATA_DIR, 'app.db'));
 db.exec(`
-PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS restaurants(
   id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, pass TEXT NOT NULL, slug TEXT UNIQUE NOT NULL,
   info TEXT NOT NULL, secret TEXT NOT NULL, next_order INTEGER NOT NULL DEFAULT 101);
@@ -28,10 +28,17 @@ CREATE TABLE IF NOT EXISTS orders(
   status TEXT DEFAULT 'new', paid INTEGER DEFAULT 0, method TEXT, created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS calls(id INTEGER PRIMARY KEY, rid INTEGER NOT NULL, tbl INTEGER NOT NULL, reason TEXT, done INTEGER DEFAULT 0, created INTEGER);
 CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY, rid INTEGER NOT NULL, tbl INTEGER, stars INTEGER, tags TEXT, comment TEXT, created INTEGER);
+CREATE INDEX IF NOT EXISTS i_orders_guest ON orders(rid,tbl,guest,created);
+CREATE INDEX IF NOT EXISTS i_orders_status ON orders(rid,status,created);
+CREATE INDEX IF NOT EXISTS i_items_rid ON items(rid);
+CREATE INDEX IF NOT EXISTS i_calls_rid ON calls(rid,done);
+CREATE INDEX IF NOT EXISTS i_reviews_rid ON reviews(rid,created);
 `);
-const q = (sql, ...a) => db.prepare(sql).all(...a);
-const one = (sql, ...a) => db.prepare(sql).get(...a);
-const run = (sql, ...a) => db.prepare(sql).run(...a);
+const stmts = new Map(); // har query ek hi baar compile hoti hai
+const prep = sql => stmts.get(sql) || (stmts.set(sql, db.prepare(sql)), stmts.get(sql));
+const q = (sql, ...a) => prep(sql).all(...a);
+const one = (sql, ...a) => prep(sql).get(...a);
+const run = (sql, ...a) => prep(sql).run(...a);
 // Purane database ko upgrade: jo restaurants pehle se chal rahe the wo 'approved' rahenge, naye 'pending' se shuru honge.
 if (!q('PRAGMA table_info(restaurants)').some(c => c.name === 'status'))
   db.exec("ALTER TABLE restaurants ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'; ALTER TABLE restaurants ADD COLUMN created INTEGER NOT NULL DEFAULT 0; UPDATE restaurants SET status='approved';");
@@ -45,8 +52,9 @@ const IMG = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const image = v => { if (!v) return ''; if (v.length > 600000 || !IMG.test(v)) throw new Err(400, 'Photo bahut badi ya galat hai'); return v; };
 const url = v => { const s = str(v, 400); return /^https?:\/\//i.test(s) ? s : ''; };
 
-const hashPass = (p, salt = crypto.randomBytes(16).toString('hex')) => salt + ':' + crypto.scryptSync(p, salt, 64).toString('hex');
-const checkPass = (p, stored) => crypto.timingSafeEqual(Buffer.from(hashPass(p, stored.split(':')[0])), Buffer.from(stored));
+const scrypt = (p, salt) => new Promise((res, rej) => crypto.scrypt(p, salt, 64, (e, k) => (e ? rej(e) : res(k))));
+const hashPass = async (p, salt = crypto.randomBytes(16).toString('hex')) => salt + ':' + (await scrypt(p, salt)).toString('hex');
+const checkPass = async (p, stored) => crypto.timingSafeEqual(Buffer.from(await hashPass(p, stored.split(':')[0])), Buffer.from(stored));
 const tableKey = (r, n) => crypto.createHmac('sha256', r.secret).update('table:' + n).digest('hex').slice(0, 10);
 
 const hits = new Map();
@@ -113,8 +121,15 @@ const orderOut = o => ({ id: o.id, no: o.no, tbl: o.tbl, lines: JSON.parse(o.lin
   total: o.total, status: o.status, paid: !!o.paid, method: o.method, created: o.created });
 const itemsOut = rid => q('SELECT id,name,descr,category,price,emoji,veg,stock,ver,length(image)>0 AS img FROM items WHERE rid=? ORDER BY category,id', rid);
 
-const bySlug = slug => { const r = one('SELECT * FROM restaurants WHERE slug=?', slug); if (!r) throw new Err(404, 'Restaurant nahi mila');
-  if (r.status !== 'approved') throw new Err(404, 'Ye restaurant abhi active nahi hai'); r.info = JSON.parse(r.info); return r; };
+// Restaurant ki row memory mein rakhte hain (badi photos wali row bar-bar parse na ho). Badalne par turant saaf.
+const rcache = new Map();
+const dropCache = () => rcache.clear();
+const bySlug = slug => {
+  const hit = rcache.get(slug); if (hit && hit.until > Date.now()) return hit.r;
+  const r = one('SELECT * FROM restaurants WHERE slug=?', slug); if (!r) throw new Err(404, 'Restaurant nahi mila');
+  if (r.status !== 'approved') throw new Err(404, 'Ye restaurant abhi active nahi hai');
+  r.info = JSON.parse(r.info); rcache.set(slug, { r, until: Date.now() + 60e3 }); return r;
+};
 function atTable(r, t, k) {
   const n = Number(t);
   if (!Number.isInteger(n) || n < 1 || n > r.info.tables || k !== tableKey(r, n)) throw new Err(403, 'Table ka QR dobara scan karein');
@@ -154,14 +169,15 @@ async function api(req, res, p, body, params) {
     if (one('SELECT 1 FROM restaurants WHERE email=?', email)) throw new Err(409, 'Is email se account pehle se hai');
     const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'restaurant';
     let slug = base; for (let i = 2; one('SELECT 1 FROM restaurants WHERE slug=?', slug); i++) slug = `${base}-${i}`;
-    const rid = run('INSERT INTO restaurants(email,pass,slug,info,secret,status,created) VALUES(?,?,?,?,?,\'pending\',?)', email, hashPass(pass), slug,
+    const ph = await hashPass(pass);
+    const rid = run('INSERT INTO restaurants(email,pass,slug,info,secret,status,created) VALUES(?,?,?,?,?,\'pending\',?)', email, ph, slug,
       JSON.stringify(cleanInfo({ name, whatsapp: body.whatsapp, address: city })), crypto.randomBytes(24).toString('hex'), Date.now()).lastInsertRowid;
     startSession(res, rid); return { ok: true };
   }
   if (m === 'POST' && p === '/api/login') {
     limit('login' + ip, 15, 900e3);
     const r = one('SELECT * FROM restaurants WHERE email=?', str(body.email, 120).toLowerCase());
-    if (!r || !checkPass(String(body.password || ''), r.pass)) throw new Err(401, 'Email ya password galat hai');
+    if (!r || !(await checkPass(String(body.password || ''), r.pass))) throw new Err(401, 'Email ya password galat hai');
     startSession(res, r.id); return { ok: true };
   }
   if (m === 'POST' && p === '/api/logout') { run('DELETE FROM sessions WHERE token=?', sid(req)); return { ok: true }; }
@@ -188,7 +204,7 @@ async function api(req, res, p, body, params) {
         .map(({ info, ...r }) => { const i = JSON.parse(info); return { ...r, name: i.name, whatsapp: i.whatsapp, city: i.address }; }) };
     if (m === 'PATCH' && (x = /^\/restaurants\/(\d+)$/.exec(ap))) {
       if (!['pending', 'approved', 'rejected', 'suspended'].includes(body.status)) throw new Err(400, 'Galat status');
-      run('UPDATE restaurants SET status=? WHERE id=?', body.status, Number(x[1])); return { ok: true };
+      run('UPDATE restaurants SET status=? WHERE id=?', body.status, Number(x[1])); dropCache(); return { ok: true };
     }
     throw new Err(404, 'Nahi mila');
   }
@@ -199,7 +215,7 @@ async function api(req, res, p, body, params) {
     if (m === 'GET' && path_ === '/me' && r.status !== 'approved') return { status: r.status, name: r.info.name };
     if (m === 'GET' && path_ === '/me') return { status: r.status, slug: r.slug, info: r.info, items: itemsOut(r.id),
       tableKeys: Array.from({ length: r.info.tables }, (_, i) => tableKey(r, i + 1)) };
-    if (m === 'PUT' && path_ === '/info') { run('UPDATE restaurants SET info=? WHERE id=?', JSON.stringify(cleanInfo(body, r.info)), r.id); return { ok: true }; }
+    if (m === 'PUT' && path_ === '/info') { run('UPDATE restaurants SET info=? WHERE id=?', JSON.stringify(cleanInfo(body, r.info)), r.id); dropCache(); return { ok: true }; }
     if (m === 'POST' && path_ === '/items') {
       if (one('SELECT count(*) c FROM items WHERE rid=?', r.id).c >= 500) throw new Err(400, 'Maximum 500 items');
       run('INSERT INTO items(rid,name,descr,category,price,emoji,veg,image) VALUES(?,?,?,?,?,?,?,?)', r.id, ...itemFields(body), image(body.image)); return { ok: true };
@@ -243,7 +259,9 @@ async function api(req, res, p, body, params) {
   if ((x = /^\/api\/r\/([a-z0-9-]+)(\/\w+)?$/.exec(p))) {
     const r = bySlug(x[1]), action = x[2] || '';
     if (m === 'GET' && !action) {
-      const { wifiName, wifiPass, ...pub } = r.info;
+      const { wifiName, wifiPass, logo, cover, ...pub } = r.info;
+      for (const [k, v] of [['logo', logo], ['cover', cover]])
+        if (v) pub[k] = `/brand/${r.slug}/${k}?v=${crypto.createHash('md5').update(v.length + v.slice(-24)).digest('hex').slice(0, 8)}`;
       let table = null;
       if (params.get('t')) { table = atTable(r, params.get('t'), params.get('k')); Object.assign(pub, { wifiName, wifiPass }); }
       return { info: pub, items: itemsOut(r.id), table };
@@ -291,7 +309,26 @@ async function api(req, res, p, body, params) {
   throw new Err(404, 'Nahi mila');
 }
 
+const zlib = require('node:zlib');
 const PUB = path.join(__dirname, 'public');
+const GZ = /^(text|application\/(json|javascript|manifest))/;
+function send(req, res, code, type, body, headers = {}) {
+  const buf = Buffer.isBuffer(body) ? body : Buffer.from(body);
+  const h = { 'Content-Type': type, Vary: 'Accept-Encoding', ...headers };
+  if (buf.length > 1024 && GZ.test(type) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+    h['Content-Encoding'] = 'gzip'; return (res.writeHead(code, h), res.end(zlib.gzipSync(buf, { level: 4 })));
+  }
+  res.writeHead(code, h); res.end(buf);
+}
+const files = new Map(); // static files memory mein, badalne par apne aap dobara padhi jati hain
+function staticFile(full) {
+  const m = fs.statSync(full).mtimeMs; let c = files.get(full);
+  if (!c || c.m !== m) {
+    const buf = fs.readFileSync(full);
+    c = { m, buf, gz: zlib.gzipSync(buf, { level: 9 }), etag: '"' + crypto.createHash('md5').update(buf).digest('hex') + '"' }; files.set(full, c);
+  }
+  return c;
+}
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/manifest+json', '.png': 'image/png' };
 const PAGES = { '/': 'index.html', '/admin': 'admin.html', '/kitchen': 'kitchen.html', '/superadmin': 'superadmin.html' };
 
@@ -312,8 +349,7 @@ http.createServer(async (req, res) => {
         try { body = JSON.parse(Buffer.concat(chunks).toString() || '{}') || {}; } catch { throw new Err(400, 'Galat data'); }
       }
       const out = await api(req, res, p, body, u.searchParams);
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      return res.end(JSON.stringify(out));
+      return send(req, res, 200, 'application/json', JSON.stringify(out), { 'Cache-Control': 'no-store' });
     }
     if ((x = /^\/img\/(\d+)$/.exec(p))) {
       const it = one('SELECT image FROM items WHERE id=?', Number(x[1]));
@@ -322,11 +358,23 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': head.slice(5, head.indexOf(';')), 'Cache-Control': 'public, max-age=86400' });
       return res.end(Buffer.from(data, 'base64'));
     }
+    if (p === '/healthz') { res.writeHead(200); return res.end('ok'); }
+    if ((x = /^\/brand\/([a-z0-9-]+)\/(logo|cover)$/.exec(p))) {
+      const r = bySlug(x[1]), v = r.info[x[2]];
+      if (!v) throw new Err(404, 'Photo nahi');
+      const [head, data] = v.split(',');
+      res.writeHead(200, { 'Content-Type': head.slice(5, head.indexOf(';')), 'Cache-Control': 'public, max-age=31536000, immutable' });
+      return res.end(Buffer.from(data, 'base64'));
+    }
     const file = /^\/r\/[a-z0-9-]+$/.test(p) ? 'r.html' : PAGES[p] || path.basename(p);
     const full = path.join(PUB, file);
     if (!TYPES[path.extname(file)] || !fs.existsSync(full)) throw new Err(404, 'Page nahi mila');
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] + (path.extname(file) === '.png' ? '' : '; charset=utf-8'), 'Cache-Control': 'no-cache' });
-    fs.createReadStream(full).pipe(res);
+    const c = staticFile(full), isPng = path.extname(file) === '.png';
+    if (req.headers['if-none-match'] === c.etag) { res.writeHead(304, { ETag: c.etag }); return res.end(); }
+    const type = TYPES[path.extname(file)] + (isPng ? '' : '; charset=utf-8');
+    const gz = !isPng && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: c.etag, Vary: 'Accept-Encoding', ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
+    return res.end(gz ? c.gz : c.buf);
   } catch (e) {
     if (!(e instanceof Err)) console.error(e);
     if (res.headersSent) return res.end();

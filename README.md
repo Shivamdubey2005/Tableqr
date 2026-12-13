@@ -22,6 +22,13 @@ Koi `npm install` nahi chahiye.
 ## Restaurant owner kya karega
 Signup → Restaurant detail → Menu items → Table QR print → Kitchen screen tablet par kholein.
 
+## Speed aur zyada logon ke liye
+- Apne computer par test mein: ek saath 100 log menu kholein aur 200 log order status dekhein, tab bhi koi error nahi aaya (menu 25 millisecond, status 13 millisecond). Asli internet aur Render par ye kuch dheema hoga.
+- Badi photos menu ke data se alag aur cache hone wale links par jati hain, data compress hota hai, aur customer ka phone tab chhupa hone par server ko nahi poochta.
+- Render par **free plan mat lein** (wo so jata hai aur pehli request 30-60 second leti hai). **Starter** plan theek hai. Health Check Path mein `/healthz` daal dein.
+- Ye server ek hi machine par chalta hai (data SQLite file mein hai). Isliye zyada load aaye to Render par bada plan (zyada CPU/RAM) lein. Kai machines par bantna isme mumkin nahi.
+- Kitne restaurants tak ye chalega, iska pakka andaza main nahi de sakta. Pehle kuch restaurants par chalakar Render ke metrics (CPU aur memory) dekhte rahein. Bahut zyada hone par database Postgres par le jana hoga.
+
 ## Admin approval (platform admin)
 - Naya restaurant signup karta hai to wo **pending** rehta hai. Jab tak admin approve na kare: dashboard, menu, QR, orders, kitchen aur uski website kuch nahi chalta.
 - Admin panel: `https://aapka-domain/superadmin`. Login ke liye hosting mein ye 2 settings zaroori hain:
